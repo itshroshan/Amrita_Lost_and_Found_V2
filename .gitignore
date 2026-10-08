@@ -33,6 +33,4 @@ Thumbs.db
 .env
 *.log
 
-# IntelliJ
 *.iml
-nginx/  
