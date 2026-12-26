@@ -1,5 +1,6 @@
 package com.amrita.lostandfound.security;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -35,18 +36,46 @@ public class SecurityConfig {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
-            // OAuth2 login needs sessions briefly to store the state parameter.
-            // We switch to STATELESS after the OAuth2 callback completes (handled by our success handler).
+            // OAuth2 login needs a temporary session to store the CSRF state/nonce parameter.
+            // OAuth2LoginSuccessHandler invalidates that session right after issuing the JWT cookie.
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .authorizeHttpRequests(auth -> auth
-                // Allow OAuth2 redirect endpoints
+                // Allow OAuth2 redirect & callback endpoints
                 .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
-                // Allow all local auth endpoints
-                .requestMatchers("/api/auth/**").permitAll()
-                // Allow public access to view items/search
-                .requestMatchers("/api/items/view", "/api/items/search").permitAll()
-                // Any other endpoint requires authentication
+                // Allow explicit auth endpoints (/me safely returns 401 when unauthenticated)
+                .requestMatchers(
+                    "/api/auth/login",
+                    "/api/auth/logout",
+                    "/api/auth/register",
+                    "/api/auth/verify-otp",
+                    "/api/auth/forgot-password",
+                    "/api/auth/reset-password",
+                    "/api/auth/me"
+                ).permitAll()
+                // Allow Spring Boot error dispatch so 404/400/500 don't redirect to OAuth2 login
+                .requestMatchers("/error").permitAll()
+                // Every other endpoint requires authentication
                 .anyRequest().authenticated()
+            )
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    if (request.getRequestURI().startsWith("/api/")) {
+                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                        response.setContentType("application/json");
+                        response.getWriter().write("{\"message\":\"Unauthorized\",\"success\":false}");
+                    } else {
+                        response.sendRedirect("/login");
+                    }
+                })
+                .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    if (request.getRequestURI().startsWith("/api/")) {
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json");
+                        response.getWriter().write("{\"message\":\"Forbidden\",\"success\":false}");
+                    } else {
+                        response.sendRedirect("/login?error=forbidden");
+                    }
+                })
             )
             // =========================================================================
             // O365 / Azure AD OAuth2 Login
@@ -68,7 +97,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(Arrays.asList(allowedOrigins));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type"));
+        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { Mail, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
@@ -11,10 +11,29 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
   }, []);
+
+  useEffect(() => {
+    const error = searchParams.get('error');
+    if (!error) return;
+
+    const errorMessages = {
+      invalid_domain: 'Please sign in with an official Amrita email (@bl.students.amrita.edu or @blr.amrita.edu).',
+      no_email: 'Microsoft did not return an email address for your account.',
+      oauth2_failed: 'O365 sign-in failed. Please try again or use your email and password.',
+      forbidden: 'You do not have permission to access that page.',
+      session_expired: 'Your session expired. Please sign in again.',
+    };
+
+    toast.error(errorMessages[error] || 'Sign-in failed. Please try again.', { toastId: `auth-err-${error}` });
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('error');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const handleLogin = async (e) => {
     e.preventDefault();

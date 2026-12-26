@@ -10,10 +10,14 @@ import com.amrita.lostandfound.service.OtpRateLimiterService;
 import io.github.bucket4j.Bucket;
 import org.mindrot.jbcrypt.BCrypt;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -37,6 +41,9 @@ public class AuthController {
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
+    @Value("${app.cookie.secure:true}")
+    private boolean cookieSecure;
+
     // In-memory store for OTPs during registration/reset (In production, use Redis)
     private final Map<String, Map<String, String>> otpStorage = new HashMap<>();
 
@@ -55,49 +62,59 @@ public class AuthController {
 
     // Called after OAuth2 redirect to fetch logged-in user's info from their JWT cookie
     @GetMapping("/me")
-    public ResponseEntity<?> getCurrentUser(jakarta.servlet.http.HttpServletRequest request) {
-        // JWT cookie is already validated by JwtAuthenticationFilter
-        // We just need to find the user from the security context
-        String email = org.springframework.security.core.context.SecurityContextHolder
-                .getContext().getAuthentication().getName();
+    public ResponseEntity<?> getCurrentUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken
+                || "anonymousUser".equals(authentication.getName())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new MessageResponse("Not authenticated.", false));
+        }
 
+        String email = authentication.getName();
         Optional<User> userOpt = userRepository.findByEmail(email);
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new MessageResponse("User not found", false));
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new MessageResponse("Session is no longer valid.", false));
         }
         User user = userOpt.get();
         return ResponseEntity.ok(new AuthResponse(null, user.getName(), user.getEmail(), user.getRole()));
     }
 
     @PostMapping("/login")
-
     public ResponseEntity<?> loginUser(@RequestBody Map<String, String> loginRequest) {
         String email = loginRequest.get("email");
+        String password = loginRequest.get("password");
+
+        if (email == null || email.isBlank() || password == null || password.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(new MessageResponse("Email and password are required.", false));
+        }
 
         io.github.bucket4j.Bucket bucket = rateLimiterService.resolveBucket(email);
         if (!bucket.tryConsume(1)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(new MessageResponse("Too many login attempts. Try again later.", false));
         }
 
-        String password = loginRequest.get("password");
-
         Optional<User> userOpt = userRepository.findByEmail(email);
+        String storedHash = userOpt.map(User::getPassword).orElse("");
 
-        if (userOpt.isEmpty() || !BCrypt.checkpw(password, userOpt.get().getPassword())) {
+        if (userOpt.isEmpty() || storedHash == null || !storedHash.startsWith("$2") || !BCrypt.checkpw(password, storedHash)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new MessageResponse("Invalid credentials", false));
         }
 
         User user = userOpt.get();
 
-        if (!"admin".equals(user.getRole()) && user.getIsVerified() == 0) {
+        if (!"admin".equals(user.getRole()) && (user.getIsVerified() == null || user.getIsVerified() == 0)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new MessageResponse("Please verify your email before logging in.", false));
         }
 
         String token = jwtTokenProvider.generateToken(user.getEmail(), user.getRole());
-        
+
         ResponseCookie cookie = ResponseCookie.from("jwt", token)
                 .httpOnly(true)
-                .secure(false) // Set to true in production with HTTPS
+                .secure(cookieSecure)
                 .sameSite("Lax")
                 .path("/")
                 .maxAge(24 * 60 * 60) // 1 day
@@ -112,7 +129,7 @@ public class AuthController {
     public ResponseEntity<?> logoutUser() {
         ResponseCookie cookie = ResponseCookie.from("jwt", "")
                 .httpOnly(true)
-                .secure(false)
+                .secure(cookieSecure)
                 .sameSite("Lax")
                 .path("/")
                 .maxAge(0) // Instantly deletes the cookie

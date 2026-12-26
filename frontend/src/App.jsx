@@ -31,7 +31,7 @@ function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/dashboard" element={
-          <ProtectedRoute allowedRoles={['student']}>
+          <ProtectedRoute allowedRoles={['student', 'faculty']}>
             <Dashboard />
           </ProtectedRoute>
         } />
@@ -41,12 +41,12 @@ function App() {
           </ProtectedRoute>
         } />
         <Route path="/report-found" element={
-          <ProtectedRoute allowedRoles={['student', 'admin']}>
+          <ProtectedRoute allowedRoles={['student', 'faculty', 'admin']}>
             <ReportFound />
           </ProtectedRoute>
         } />
         <Route path="/report-lost" element={
-          <ProtectedRoute allowedRoles={['student', 'admin']}>
+          <ProtectedRoute allowedRoles={['student', 'faculty', 'admin']}>
             <ReportLost />
           </ProtectedRoute>
         } />
