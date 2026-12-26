@@ -24,6 +24,9 @@ public class SecurityConfig {
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
+    @Autowired
+    private OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
+
     @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:5174}")
     private String[] allowedOrigins;
 
@@ -32,44 +35,42 @@ public class SecurityConfig {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
-            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // OAuth2 login needs sessions briefly to store the state parameter.
+            // We switch to STATELESS after the OAuth2 callback completes (handled by our success handler).
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .authorizeHttpRequests(auth -> auth
+                // Allow OAuth2 redirect endpoints
+                .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
+                // Allow all local auth endpoints
                 .requestMatchers("/api/auth/**").permitAll()
                 // Allow public access to view items/search
                 .requestMatchers("/api/items/view", "/api/items/search").permitAll()
                 // Any other endpoint requires authentication
                 .anyRequest().authenticated()
             )
-            /* 
-             * =========================================================================
-             * O365 / Azure AD OAUTH2 CONFIGURATION (FUTURE USE)
-             * =========================================================================
-             * To switch to O365 login later:
-             * 1. Remove/Disable the custom JWT filter and local login endpoints.
-             * 2. Uncomment the oauth2Login block below.
-             * 3. Add spring.security.oauth2.client.registration.azure... properties
-             *    in application.properties.
-             * =========================================================================
-             */
-            // .oauth2Login(oauth2 -> oauth2
-            //     .userInfoEndpoint(userInfo -> userInfo.oidcUserService(this.oidcUserService()))
-            // )
-            
+            // =========================================================================
+            // O365 / Azure AD OAuth2 Login
+            // =========================================================================
+            .oauth2Login(oauth2 -> oauth2
+                // Spring Security handles: GET /oauth2/authorization/azure
+                // and the callback: GET /login/oauth2/code/azure
+                .successHandler(oAuth2LoginSuccessHandler)
+                .failureUrl("/login?error=oauth2_failed")
+            )
             // Add JWT filter before standard Spring Security filter
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
-        
+
         return http.build();
     }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Allow configured origins
         configuration.setAllowedOrigins(Arrays.asList(allowedOrigins));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type"));
         configuration.setAllowCredentials(true);
-        
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;

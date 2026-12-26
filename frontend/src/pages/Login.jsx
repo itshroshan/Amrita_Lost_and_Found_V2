@@ -114,7 +114,7 @@ export default function Login() {
 
         <button
           type="button"
-          onClick={() => {}}
+          onClick={() => { window.location.href = '/oauth2/authorization/azure'; }}
           className="mt-6 w-full flex items-center justify-center px-4 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm bg-white dark:bg-[#1a2332] text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
         >
           <svg className="w-5 h-5 mr-3" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg">

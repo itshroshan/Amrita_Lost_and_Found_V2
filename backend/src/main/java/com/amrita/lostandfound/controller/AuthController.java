@@ -53,7 +53,24 @@ public class AuthController {
         return String.valueOf(100000 + new Random().nextInt(900000));
     }
 
+    // Called after OAuth2 redirect to fetch logged-in user's info from their JWT cookie
+    @GetMapping("/me")
+    public ResponseEntity<?> getCurrentUser(jakarta.servlet.http.HttpServletRequest request) {
+        // JWT cookie is already validated by JwtAuthenticationFilter
+        // We just need to find the user from the security context
+        String email = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication().getName();
+
+        Optional<User> userOpt = userRepository.findByEmail(email);
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new MessageResponse("User not found", false));
+        }
+        User user = userOpt.get();
+        return ResponseEntity.ok(new AuthResponse(null, user.getName(), user.getEmail(), user.getRole()));
+    }
+
     @PostMapping("/login")
+
     public ResponseEntity<?> loginUser(@RequestBody Map<String, String> loginRequest) {
         String email = loginRequest.get("email");
 
